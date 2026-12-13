@@ -54,6 +54,41 @@ final class Scene {
     private Bitmap softA, softB, softFrost;               // reused small bitmaps
     private BitmapShader softShaderA, softShaderB, softShaderFrost;   // remade after each setPixels (a shader keeps the pixels as they were)
     private float glassMix, offX, offY;
+    private final LensGlass lens = new LensGlass();
+    /** The moving background's small copy (LiveSky or VideoSky, both 96 x 54), read by the glass where there's no photo. */
+    private BitmapShader live;
+
+    void setLive(BitmapShader shader) {
+        live = glass != null ? null : shader;
+    }
+
+    /** The glass can be drawn clear (clearBody): there's an image behind it, and no AGSL. */
+    boolean clear() {
+        return liquid == null && (imageGlass ? softShaderA != null : live != null);
+    }
+
+    void clearBody(Canvas c, RectF r, float radius) {
+        float band = r.height() * 0.3f, bend = r.height() * 0.55f;
+        if (!imageGlass) {
+            lens.body(c, r, radius, mapped(live, LiveSky.W, LiveSky.H), band, bend, 1);
+            return;
+        }
+        float aw = Backdrop.GW / (float) SOFT, ah = Backdrop.GH / (float) SOFT;
+        lens.body(c, r, radius, mapped(softShaderA, aw, ah), band, bend, 1);
+        if (softShaderB != null && glassMix > 0.004f) lens.body(c, r, radius, mapped(softShaderB, aw, ah), band, bend, glassMix);
+    }
+
+    void clearLight(Canvas c, RectF r, float radius, float specular) {
+        lens.light(c, r, radius, h / 1080f, specular, 1);
+    }
+
+    /** `shader` (covering `bw` x `bh` of its bitmap's scale) stretched over the screen, minus the layer's offset. */
+    private BitmapShader mapped(BitmapShader shader, float bw, float bh) {
+        softMatrix.setScale(w / bw, h / bh);
+        softMatrix.postTranslate(-offX, -offY);
+        shader.setLocalMatrix(softMatrix);
+        return shader;
+    }
 
     Scene() {
         this(true);
@@ -239,7 +274,10 @@ final class Scene {
             if (imageGlass && softShaderA != null) {
                 // Mapped by what the copy covers: 270 / 8 = 33.75 rows, of which the bitmap holds 33.
                 bitmapGlass(c, r, radius, softShaderA, Backdrop.GW / (float) SOFT, Backdrop.GH / (float) SOFT, softShaderB,
-                        glassMix, tint, Math.max(0.5f, tintAlpha), lift, 1, specular, alpha);
+                        glassMix, tint, tintAlpha, lift, 1, specular, alpha, band, refraction * 3);
+            } else if (live != null) {
+                bitmapGlass(c, r, radius, live, LiveSky.W, LiveSky.H, null, 0, tint, Math.min(0.42f, tintAlpha * 0.6f), lift, 1,
+                        specular, alpha, band, refraction * 3);
             } else {
                 glass(c, r, radius, tint, Math.max(0.5f, tintAlpha), 0, 0, lift, 1, alpha);
             }
@@ -342,7 +380,12 @@ final class Scene {
         if (glass == null) {
             if (imageFrost && softShaderFrost != null) {
                 bitmapGlass(c, r, radius, softShaderFrost, Backdrop.FW / (float) SOFT_FROST, Backdrop.FH / (float) SOFT_FROST, null, 0,
-                        tint, Math.max(0.35f, tintAlpha), lift, body, 1, alpha);
+                        tint, Math.max(0.35f, tintAlpha), lift, body, 0.8f, alpha, h * 22 / 1080f, h * 50 / 1080f);
+                return;
+            }
+            if (live != null) {
+                bitmapGlass(c, r, radius, live, LiveSky.W, LiveSky.H, null, 0, tint, tintAlpha * 0.7f, lift, body, 0.8f, alpha,
+                        h * 22 / 1080f, h * 50 / 1080f);
                 return;
             }
             if (body > 0) {
@@ -371,32 +414,22 @@ final class Scene {
     /**
      * The glass without shaders: the soft copy `a` (`aw` × `ah`; blended with `b` by `mix` during a photo change)
      * stretched to the screen and drawn through the rounded rectangle, minus the layer's offset, so the glass shows
-     * what is really behind it; then the same tint as the flat fill, a faint lift, the rim and a sheen on the top
-     * edge. The paints and matrices are reused: nothing is allocated here.
+     * what is really behind it, bent near the edge by a lens `band` px thick (LensGlass); then the same tint as the
+     * flat fill, a faint lift and the light on the rim. The paints and matrices are reused: nothing is allocated here.
      */
     private void bitmapGlass(Canvas c, RectF r, float radius, BitmapShader a, float aw, float ah, BitmapShader b, float mix,
-                             int tint, float tintAlpha, float lift, float body, float specular, float alpha) {
+                             int tint, float tintAlpha, float lift, float body, float specular, float alpha, float band, float bend) {
         radius = Math.min(radius, Math.min(r.width(), r.height()) / 2);
         if (body > 0) {
-            drawThrough(c, r, radius, a, aw, ah, alpha * body);
-            if (b != null && mix > 0.004f) drawThrough(c, r, radius, b, aw, ah, alpha * body * mix);
+            lens.body(c, r, radius, mapped(a, aw, ah), band, bend, alpha * body);
+            if (b != null && mix > 0.004f) lens.body(c, r, radius, mapped(b, aw, ah), band, bend, alpha * body * mix);
             // The tint and the lift in one pass (fill rate is what this GPU runs out of): the lift pulls the tint a
             // little toward white instead of a second full-area fill.
             int tinted = lift > 0.001f ? blend(tint | 0xFF000000, 0xFFFFFFFF, Math.min(0.25f, lift * 2)) : tint | 0xFF000000;
             flatFill.setColor(Ui.alpha(tinted, tintAlpha * alpha * body));
             c.drawRoundRect(r, radius, radius, flatFill);
         }
-        flatRim.setAlpha(Math.round(0x33 * alpha));
-        c.drawRoundRect(r, radius, radius, flatRim);
-        flatRim.setAlpha(0x33);
-        if (specular > 0.001f) {
-            sheenPaint.setAlpha(Math.round(255 * Math.min(1, specular) * alpha));
-            c.save();
-            c.translate(0, r.top);
-            sheenRect.set(r.left, 0, r.right, r.height());
-            c.drawRoundRect(sheenRect, radius, radius, sheenPaint);
-            c.restore();
-        }
+        lens.light(c, r, radius, h / 1080f, specular, alpha);
     }
 
     private static int blend(int a, int b, float t) {
@@ -404,16 +437,5 @@ final class Scene {
         int g = Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * t);
         int bl = Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
         return 0xFF000000 | (r << 16) | (g << 8) | bl;
-    }
-
-    /** `shader` (covering `bw` × `bh` of its bitmap's scale) stretched over the screen, inside the rounded rectangle. */
-    private void drawThrough(Canvas c, RectF r, float radius, BitmapShader shader, float bw, float bh, float alpha) {
-        softMatrix.setScale(w / bw, h / bh);
-        softMatrix.postTranslate(-offX, -offY);
-        shader.setLocalMatrix(softMatrix);
-        softPaint.setShader(shader);
-        softPaint.setAlpha(Math.round(255 * Math.max(0, Math.min(1, alpha))));
-        c.drawRoundRect(r, radius, radius, softPaint);
-        softPaint.setShader(null);
     }
 }

@@ -85,6 +85,8 @@ public class NowPlaying extends NotificationListenerService {
         volatile String text;
         /** The title alone (the app's package when it gives none): the line's other parts can change every second. */
         volatile String title;
+        /** The app playing, its song and its artist, for the Spotify tab (MusicTab). */
+        String pkg, song, artist;
 
         Watch(Context c, Runnable changed) {
             context = c;
@@ -128,7 +130,7 @@ public class NowPlaying extends NotificationListenerService {
         }
 
         private void update() {
-            String now = null, nowTitle = null;
+            String now = null, nowTitle = null, nowPkg = null, nowArtist = null;
             for (MediaController mc : controllers) {   // most recent first
                 PlaybackState s = mc.getPlaybackState();
                 int state = s == null ? PlaybackState.STATE_NONE : s.getState();
@@ -138,11 +140,17 @@ public class NowPlaying extends NotificationListenerService {
                     now = describe(mc);
                     MediaMetadata m = mc.getMetadata();
                     CharSequence t = m == null ? null : m.getDescription().getTitle();
+                    nowPkg = mc.getPackageName();
+                    CharSequence by = m == null ? null : m.getDescription().getSubtitle();
+                    nowArtist = by == null ? null : by.toString().trim();
                     nowTitle = now == null ? null : TextUtils.isEmpty(t) ? mc.getPackageName() : t.toString().trim();
                     break;
                 }
             }
             if (Objects.equals(now, text)) return;
+            pkg = nowPkg;
+            song = nowTitle;
+            artist = nowArtist;
             title = nowTitle;
             text = now;
             changed.run();

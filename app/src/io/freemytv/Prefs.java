@@ -512,6 +512,10 @@ final class Prefs {
         put("shelf", sb.toString());
     }
 
+    /** TCL Channel was put on the shelf once (HomeApps.addTclChannel). */
+    static boolean tclChannelAdded() { return sp().getBoolean("tclChannelAdded", false); }
+    static void setTclChannelAdded() { put("tclChannelAdded", true); }
+
     /** The shelf puts the app last opened from Free My TV first (Recent) instead of keeping the order set in Settings > Shelf. */
     static boolean shelfRecent() { return sp().getBoolean("shelfRecent", false); }
     static void setShelfRecent(boolean on) { put("shelfRecent", on); }

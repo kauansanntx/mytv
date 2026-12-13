@@ -128,6 +128,7 @@ final class HomeApps {
         {"peacock", "Peacock", "com.peacocktv.peacockandroid", "6E55DC", "", "1"},
         {"peacock", "Peacock", "com.peacock.peacockfiretv", "6E55DC", "", "1"},
         {"globoplay", "Globoplay", "com.globo.globotv", "FF5A1F", "tint", "1"},
+        {"tclchannel", "TCL Channel", "com.tcl.waterfall.overseas", "E4002B", "", "1"},
         {"kinopoisk", "Кинопоиск", "ru.kinopoisk.tv", "FF5500", "white", "1"},
         {"okko", "Okko", "ru.more.play", "6D43FF", "", "1"},
         {"premier", "Premier", "gpm.tnt_premier", "FF2D55", "", "1"},
@@ -176,7 +177,6 @@ final class HomeApps {
     private static final Set<String> HIDDEN = new HashSet<>(java.util.Arrays.asList(
             "com.google.android.play.games",        // Google Play Games
             "com.tcl.t_solo",                       // TCL: T-Solo
-            "com.tcl.waterfall.overseas",           // TCL Channel
             "com.tcl.dashboard",                    // TCL Home
             "com.tcl.ocean.instructions",           // TCL: User Guide
             "com.tcl.guard",                        // TCL: Safety Guard
@@ -244,6 +244,9 @@ final class HomeApps {
                 it.key = pkg;
                 it.label = ri != null ? String.valueOf(ri.loadLabel(pm)) : pkg;
                 it.setTile(appTile(c, null, pkg, 0));
+                it.logo = shelfLogo(c, pkg, pkg, "", extract);
+                if (it.logo != null) it.logoInk = ink(it.logo);
+                it.logoScale = 1;
             } else {
                 it.key = d[0];
                 it.label = d[1];
@@ -284,6 +287,20 @@ final class HomeApps {
     private static String[] known(String pkg) {
         for (String[] d : SHELF) if (d[2].equals(pkg)) return d;
         return null;
+    }
+
+    private static final String TCL_CHANNEL = "com.tcl.waterfall.overseas";
+
+    /** Once, on a TV that has TCL Channel: puts it on the shelf, after Globoplay (taken off later, it stays off). */
+    static void addTclChannel(Context c) {
+        if (Prefs.tclChannelAdded() || launchIntent(c.getPackageManager(), TCL_CHANNEL) == null) return;
+        List<String> list = new ArrayList<>(shelfPackages(c));
+        if (!list.contains(TCL_CHANNEL)) {
+            int globoplay = list.indexOf("com.globo.globotv");
+            list.add(globoplay < 0 ? list.size() : globoplay + 1, TCL_CHANNEL);
+            Prefs.setShelf(list);
+        }
+        Prefs.setTclChannelAdded();
     }
 
     /** The shelf's packages in order: the user's list (Settings > Shelf), or the built-in one. */
@@ -1679,7 +1696,7 @@ final class HomeApps {
     }
 
     /**
-     * An input on the shelf: its icon in white with its name under it, on a dark card. The shelf writes no names, and
+     * An input on the shelf: its icon in white with its name under it, on nothing (it floats). The shelf writes no names, and
      * two ports' plugs would look the same. Made again when the icon or the name changes (a console that was turned
      * on gives the port its name), one card per input.
      */
@@ -1687,7 +1704,7 @@ final class HomeApps {
         String label = it.label == null ? "" : it.label, drawn = it.symbol + "\n" + label;
         Bitmap cached = INPUT_TILES.get(it.key);
         if (cached != null && drawn.equals(INPUT_DRAWN.get(it.key))) return cached;
-        Bitmap b = darkTile(TILE_W, TILE_H);
+        Bitmap b = Bitmap.createBitmap(TILE_W, TILE_H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(b);
         float size = TILE_H * 0.3f;
         Symbols.warm(c, it.symbol, size);

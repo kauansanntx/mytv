@@ -1767,6 +1767,10 @@ public class SettingsActivity extends Activity {
                 case PLAYING_ROW:   // the listener follows the widget: allowed while it's on, taken back when it goes off
                     Prefs.setNowPlaying(!Prefs.nowPlaying());
                     HomeMode.nowPlayingAccess(getContext());
+                    // The Spotify tab's waves listen to what's playing (SoundWave).
+                    if (Prefs.nowPlaying() && !SoundWave.allowed(getContext())) {
+                        activity.requestPermissions(new String[] {SoundWave.PERMISSION}, 1);
+                    }
                     break;
                 case HOME_ROW:   // off: what it read is forgotten, and nothing is asked of the server until it's on again
                     Prefs.setHomeAssistant(!Prefs.homeAssistant());
