@@ -74,6 +74,8 @@ final class HomeApps {
     static final int BLUETOOTH = 10;
     /** A folder in All Apps: `children` are its apps. */
     static final int FOLDER = 12;
+    /** The top button that goes to the next background video (VideoSky.next): nothing opens. */
+    static final int WALLPAPER = 13;
     /** Image size of each card (16:9; on screen it shows up to ~330 px wide). */
     static final int TILE_W = 384, TILE_H = 216;
 
@@ -348,11 +350,11 @@ final class HomeApps {
     // MARK: - Top buttons (the round ones at the top right)
 
     static final String TOP_LIVE = "live", TOP_INPUTS = "inputs", TOP_SETTINGS = "settings", TOP_RECENTS = "recents", TOP_STORE = "store",
-            TOP_BLUETOOTH = "bluetooth";
-    static final List<String> TOP_DEFAULT = Collections.unmodifiableList(java.util.Arrays.asList(TOP_LIVE, TOP_INPUTS, TOP_SETTINGS));
+            TOP_BLUETOOTH = "bluetooth", TOP_WALLPAPER = "wallpaper";
+    static final List<String> TOP_DEFAULT = Collections.unmodifiableList(java.util.Arrays.asList(TOP_LIVE, TOP_INPUTS, TOP_WALLPAPER, TOP_SETTINGS));
     /** What can be a top button: the default three, and Recent Apps, App Store and Bluetooth for whoever adds them. */
     static final List<String> TOP_ALL = Collections.unmodifiableList(java.util.Arrays.asList(TOP_LIVE, TOP_INPUTS, TOP_SETTINGS, TOP_RECENTS, TOP_STORE,
-            TOP_BLUETOOTH));
+            TOP_BLUETOOTH, TOP_WALLPAPER));
     static final int MAX_TOP = TOP_ALL.size();
 
     /** The keys of the top buttons, in order (Settings > Top Buttons; by default Live TV, HDMI Inputs, Settings). */
@@ -371,6 +373,7 @@ final class HomeApps {
     static List<Item> topButtons(Context c) {
         List<Item> items = new ArrayList<>();
         for (String key : topButtonKeys()) {
+            if (TOP_WALLPAPER.equals(key) && !VideoSky.several(c)) continue;   // nothing to change to
             Item item = TOP_LIVE.equals(key) && c != null ? liveButton(c) : topButton(key);
             if (TOP_STORE.equals(key)) {
                 item.pkg = c == null ? null : storePackage(c);
@@ -439,6 +442,7 @@ final class HomeApps {
             case TOP_INPUTS: return action(INPUTS, TOP_INPUTS, Ui.tr("HDMI Inputs"), "hdmi");
             case TOP_RECENTS: return action(RECENTS, TOP_RECENTS, Ui.tr("Recent Apps"), "recents");
             case TOP_STORE: return action(APP, TOP_STORE, Ui.tr("App Store"), "store");
+            case TOP_WALLPAPER: return action(WALLPAPER, TOP_WALLPAPER, Ui.tr("Wallpaper"), "wallpaper");
             case TOP_BLUETOOTH: return action(DEVICE, TOP_BLUETOOTH, Ui.tr("Bluetooth"), "bluetooth");
             default: return action(SETTINGS, TOP_SETTINGS, Ui.tr("light|Settings"), "settings");
         }

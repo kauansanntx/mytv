@@ -5,5 +5,7 @@
 - Base do código: [simbasjungles/free-my-tv](https://github.com/simbasjungles/free-my-tv), versão 2.0.0, licença MIT (veja `LICENSE`).
 - As personalizações foram reconstruídas a partir do APK e aplicadas sobre o código original. O APK gerado foi
   comparado com o da TV (código decompilado e recursos), mas ainda não foi testado em uma TV.
-- Compile com `./build.sh --generic` e Java 17: o d8 do build-tools 34 falha com classes geradas pelo Java 21.
+- No Windows, compile com `.\compilar.ps1` (usa o Java 17 e `./build.sh --generic`): o d8 do build-tools 34 falha com classes geradas pelo Java 21.
 - A chave de assinatura (`freemytv.keystore`) não fica neste repositório. Guarde uma cópia dela em lugar seguro.
+- Os vídeos dos wallpapers e da tela de descanso (`descanso.mp4`) não ficam aqui. Guarde os originais e recrie os arquivos com
+  `.\adicionar-wallpaper.ps1 -Video <arquivo.mp4> -Nome <nome>`. Sem `descanso.mp4`, a tela de descanso é a antiga.

@@ -809,6 +809,59 @@ final class HomeMode {
         }
     }
 
+    /** Home Settings' two times (the screensaver's and the TV's turning off) go to the TV's settings, in Free My TV mode. */
+    static void applyTimes(Context c) {
+        ModeJob.schedule(c, ModeJob.TIMES, null, 1_000);   // the arrows may still be moving
+    }
+
+    static void timesNow(Context app) {
+        synchronized (RUN) {
+            JSONObject s = state(app);
+            if (!FREE.equals(s.optString("mode")) || s.optBoolean("homeReverted")) return;
+            try (Adb adb = Adb.connect(app, 10_000, null)) {
+                putTimes(app, adb);
+            } catch (IOException e) {
+                AppLog.w("screen times: " + e.getMessage());
+            }
+        }
+    }
+
+    private static final String[] TIMES = {"system screen_off_timeout", "secure sleep_timeout"};
+    private static final String[] TIMES_BEFORE = {"originalScreenOff", "originalSleep"};
+
+    /** Writes the times chosen, keeping the TV's own the first time, for Original. Both count from the last key. */
+    private static void putTimes(Context c, Adb adb) throws IOException {
+        Prefs.reload();
+        int[] minutes = {Prefs.saverAfter(), Prefs.tvOffAfter()};
+        for (int i = 0; i < TIMES.length; i++) {
+            if (minutes[i] == 0) continue;
+            JSONObject s = state(c);
+            if (!s.has(TIMES_BEFORE[i])) {
+                try {
+                    s.put(TIMES_BEFORE[i], adb.shell("settings get " + TIMES[i]).trim());
+                } catch (JSONException ignored) {}
+                save(c, s);
+            }
+            adb.shell("settings put " + TIMES[i] + " " + (minutes[i] == Prefs.NEVER ? -1 : minutes[i] * 60_000L));
+        }
+        AppLog.w("screen times: screensaver " + minutes[0] + " min, TV off " + minutes[1] + " min (0: the TV's own)");
+    }
+
+    /** `held` is the copy of the state the caller goes on to save: what is undone leaves it too. */
+    private static void restoreTimes(Context c, Adb adb, JSONObject held) throws IOException {
+        JSONObject s = state(c);
+        boolean changed = false;
+        for (int i = 0; i < TIMES.length; i++) {
+            String before = s.optString(TIMES_BEFORE[i], "");
+            if (before.isEmpty()) continue;
+            adb.shell(before.matches("-?\\d{1,10}") ? "settings put " + TIMES[i] + " " + before : "settings delete " + TIMES[i]);
+            s.remove(TIMES_BEFORE[i]);
+            held.remove(TIMES_BEFORE[i]);
+            changed = true;
+        }
+        if (changed) save(c, s);
+    }
+
     /** The widget as Home Settings (:home) saved it. */
     private static boolean nowPlayingOn() {
         Prefs.reload();
@@ -944,6 +997,7 @@ final class HomeMode {
             check(adb.shell("cmd package set-home-activity " + HOME_ACTIVITY), "Success",
                     Ui.tr("Android didn't accept the new home screen"));
             if (Config.SCREENSAVER) adb.shell("settings put secure screensaver_components " + DREAM);
+            putTimes(c, adb);
             boolean jmOurs = !jm || setJmHome(adb, PKG);
             if (!jmOurs) AppLog.w("JmLauncher keeps the Home button: " + JM_HOME + " didn't take");
             JSONObject started = state(c);
@@ -1084,6 +1138,7 @@ final class HomeMode {
             }
             record(adb, new HashSet<>(failed));
             restoreScreensaver(adb, s);
+            restoreTimes(c, adb, s);
             try {
                 remoteService(c, adb, false);
             } catch (IOException e) {
@@ -1247,6 +1302,7 @@ final class HomeMode {
                 record(adb, stillOff);
                 // The screensaver first: if that fails, the revert isn't marked done and the next try does it again.
                 restoreScreensaver(adb, s);
+                restoreTimes(app, adb, s);
                 wakeWatch(adb, false);
                 SleepTimer.stop(app);   // its row shows Unavailable from now on
                 try {

@@ -62,14 +62,11 @@ import android.widget.EditText;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -1404,15 +1401,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
         clockMinute = minute;
         clockText = Ui.clock(now);
         dateText = Ui.date(now);
-        Locale locale = Ui.locale();
-        boolean portuguese = locale.getLanguage().equals("pt");
-        Date today = new Date(System.currentTimeMillis());
-        String day = new SimpleDateFormat("EEEE", locale).format(today);
-        if (portuguese && day.indexOf('-') > 0) day = day.substring(0, day.indexOf('-'));   // "sexta-feira": SEXTA
-        dayLine = day.toUpperCase(locale);
+        dayLine = ClockLines.day(now);
         dayPath = null;
-        dateLine = new SimpleDateFormat(portuguese ? "d 'de' MMMM, yyyy" : "d MMMM, yyyy", locale).format(today).toUpperCase(locale);
-        timeLine = "- " + clockText + " -";
+        dateLine = ClockLines.date(now);
+        timeLine = ClockLines.time(now);
         return true;
     }
 
@@ -3684,6 +3676,10 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
             openRecents();
             return;
         }
+        if (it.kind == HomeApps.WALLPAPER) {
+            if (video != null) video.next();
+            return;
+        }
         if (it.kind == HomeApps.HOME_ASSISTANT) {
             pressHome(it);
             return;
@@ -5267,14 +5263,8 @@ final class HomeView extends ViewGroup implements Choreographer.FrameCallback, H
     private void drawClock(Canvas c) {
         float x = w / 2f;
         if (dayPath == null || dayPathK != k) {
-            dayPath = StencilText.has(dayLine) ? StencilText.path(dayLine, L_DAY_CAP * k) : new Path();
+            dayPath = ClockLines.dayPath(dayLine, L_DAY_CAP * k, lClock);
             dayPathK = k;
-            if (dayPath.isEmpty()) {   // letters the stencil lacks (Cyrillic, CJK…): the clock's font
-                fitPaint.set(lClock);
-                fitPaint.setTextSize(L_DAY_CAP * 1.35f * k);
-                fitPaint.setTextAlign(Paint.Align.LEFT);
-                fitPaint.getTextPath(dayLine, 0, dayLine.length(), -fitPaint.measureText(dayLine) / 2, 0, dayPath);
-            }
         }
         c.save();
         c.translate(x, L_DAY_BASE * k);

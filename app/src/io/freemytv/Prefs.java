@@ -345,6 +345,20 @@ final class Prefs {
     static boolean burnIn() { return sp().getBoolean("burnin", false); }
     static void setBurnIn(boolean on) { put("burnin", on); }
 
+    /**
+     * Minutes without a key until the screensaver starts and until the TV turns off; 0 until chosen (the TV's own times
+     * stay) and NEVER for no limit. The TV's own settings, so a settings file doesn't carry them (BackupRules).
+     */
+    static final int NEVER = -1;
+    static int saverAfter() { return sp().getInt("saverAfter", 0); }
+    static void setSaverAfter(int minutes) { put("saverAfter", minutes); }
+    static int tvOffAfter() { return sp().getInt("tvOffAfter", 0); }
+    static void setTvOffAfter(int minutes) { put("tvOffAfter", minutes); }
+
+    /** The home screen's background video (VideoSky.names), "" until picked. Saved without a new version: HomeView changes it itself. */
+    static String wallpaper() { return sp().getString("wallpaper", ""); }
+    static void setWallpaper(String name) { sp().edit().putString("wallpaper", name).apply(); }
+
     /** The drawer's Bluetooth audio group: paired speakers and headphones, connected or not (off by default). */
     static boolean bluetoothAudio() { return sp().getBoolean("bluetoothaudio", false); }
     static void setBluetoothAudio(boolean on) { put("bluetoothaudio", on); }

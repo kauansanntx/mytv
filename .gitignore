@@ -17,3 +17,9 @@ __pycache__/
 # macOS
 .DS_Store
 tools/.i18n-cache.json
+
+# The wallpapers' files stay on the computer: third-party videos (adicionar-wallpaper.ps1 makes them)
+/app/assets/*.mp4
+/app/assets/*.bin
+/app/assets/*.jpg
+!/app/assets/fundo.*

@@ -58,7 +58,7 @@ public class SettingsActivity extends Activity {
     static final String EXTRA_SETTINGS = "io.freemytv.SETTINGS";
 
     private SettingsView view;
-    private DreamView preview;   // "Screensaver": the screensaver right here, without changing the system setting
+    private SaverView preview;   // "Screensaver": the screensaver right here, without changing the system setting
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -146,7 +146,7 @@ public class SettingsActivity extends Activity {
     }
 
     void showPreview() {
-        preview = new DreamView(this);
+        preview = new SaverView(this);
         setContentView(preview);
         preview.start();
     }
@@ -1041,10 +1041,12 @@ public class SettingsActivity extends Activity {
          *  rows on screen (the rows after the coins are counted from the end of the list on screen: smallClockRow,
          *  exportRow, keyRow...). */
         private static final int DARK_FROM_ROW = 3, DARK_UNTIL_ROW = 4, BLUR_ROW = 5, CLOCK_ROW = 6, PHOTOS_ROW = 7,
-                SOUNDS_ROW = 8, TOP_ROW = 9, PICKS_ROW = 10, WATCH_ROW = 11, SAVER_ROW = 12, ANDROID_APPS_ROW = 13,
-                FOLDERS_ROW = 14, STATUS_ICONS_ROW = 15, BLUETOOTH_ROW = 16, RECENTS_ROW = 17, POWER_ON_ROW = 18,
-                LIVE_BUTTON_ROW = 19, BURN_IN_ROW = 20, WEATHER_ROW = 21, CITY_ROW = 22, FORECAST_ROW = 23, PLAYING_ROW = 24,
-                HOME_ROW = Config.HOME_ASSISTANT ? 25 : -1, QUOTES_ROW = Config.HOME_ASSISTANT ? 26 : 25, COIN_ROWS = QUOTES_ROW + 1;
+                SOUNDS_ROW = 8, TOP_ROW = 9, PICKS_ROW = 10, WATCH_ROW = 11, SAVER_ROW = 12, SAVER_AFTER_ROW = 13, TV_OFF_ROW = 14,
+                ANDROID_APPS_ROW = 15, FOLDERS_ROW = 16, STATUS_ICONS_ROW = 17, BLUETOOTH_ROW = 18, RECENTS_ROW = 19, POWER_ON_ROW = 20,
+                LIVE_BUTTON_ROW = 21, BURN_IN_ROW = 22, WEATHER_ROW = 23, CITY_ROW = 24, FORECAST_ROW = 25, PLAYING_ROW = 26,
+                HOME_ROW = Config.HOME_ASSISTANT ? 27 : -1, QUOTES_ROW = Config.HOME_ASSISTANT ? 28 : 27, COIN_ROWS = QUOTES_ROW + 1;
+        /** Minutes without a key: until the screensaver, and until the TV turns off (always later than the screensaver). */
+        private static final int[] SAVER_AFTER = {2, 5, 10, 15, 30}, TV_OFF = {20, 30, 60, 120, 240, Prefs.NEVER};
         /** No "home" on Xiaomi TVs: their remote sends one Home press as a burst of presses (HomeView.BURST_MS). */
         private static final String[] RECENTS = RemoteKeys.XIAOMI ? new String[] {"off", "drawer"}
                 : new String[] {"off", "drawer", "home"};
@@ -1113,6 +1115,8 @@ public class SettingsActivity extends Activity {
             l.add(Ui.tr("Picks"));
             l.add(Ui.tr("Continue Watching apps"));
             l.add(Ui.tr("Watch from the screensaver"));
+            l.add(Ui.tr("Screensaver starts after"));
+            l.add(Ui.tr("TV turns off after"));
             l.add(Ui.tr("Android apps"));
             l.add(Ui.tr("Folders in All Apps"));
             l.add(Ui.tr("Status icons"));   // before the weather widget: City and Forecast are the widget's
@@ -1242,6 +1246,8 @@ public class SettingsActivity extends Activity {
             v[SOUNDS_ROW] = onOff(Prefs.sounds());
             v[PICKS_ROW] = "›";   // opens its own screen: Picks per tab and Picks from
             v[SAVER_ROW] = onOff(Prefs.saverWatch());
+            v[SAVER_AFTER_ROW] = duration(Prefs.saverAfter());
+            v[TV_OFF_ROW] = duration(Prefs.tvOffAfter());
             String top = Prefs.topContent();
             v[TOP_ROW] = top.equals(Prefs.TOP_CONTINUE) ? Ui.tr("Continue Watching")
                     : top.equals(Prefs.TOP_NONE) ? Ui.tr("Clock")
@@ -1293,6 +1299,20 @@ public class SettingsActivity extends Activity {
             return liveButtonText;
         }
 
+        private static String duration(int minutes) {
+            return minutes == 0 ? Ui.tr("TV's choice") : minutes == Prefs.NEVER ? Ui.tr("Never") : SleepTimer.duration(minutes);
+        }
+
+        /** The choice after (or before) `now`; from the TV's own time, the one given. */
+        private static int nextTime(int[] choices, int now, int dir, int first) {
+            for (int i = 0; i < choices.length; i++) if (choices[i] == now) return choices[(i + dir + choices.length) % choices.length];
+            return first;
+        }
+
+        private static boolean tooSoon(int tvOff) {
+            return tvOff != Prefs.NEVER && tvOff <= Prefs.saverAfter();
+        }
+
         /** "auto", then English and every language with a catalogue. */
         private static String[] languageChoices() {
             String[] all = Ui.languages();
@@ -1319,7 +1339,8 @@ public class SettingsActivity extends Activity {
                             : full(pickScroll + i) == BLUETOOTH_ROW ? Capabilities.NEED_BLUETOOTH
                             : full(pickScroll + i) == POWER_ON_ROW ? Capabilities.NEED_LIVE_BUTTON
                             : full(pickScroll + i) == LIVE_BUTTON_ROW ? Capabilities.NEED_HDMI
-                            : full(pickScroll + i) == SAVER_ROW ? Capabilities.NEED_SCREENSAVER : null;
+                            : full(pickScroll + i) == SAVER_ROW || full(pickScroll + i) == SAVER_AFTER_ROW ? Capabilities.NEED_SCREENSAVER
+                            : full(pickScroll + i) == TV_OFF_ROW ? Capabilities.NEED_ADB : null;
                 case POWER: {
                     int id = powerRows()[i];
                     return id == P_WHERE ? Capabilities.NEED_OVERLAY : null;
@@ -1715,6 +1736,19 @@ public class SettingsActivity extends Activity {
                 case SOUNDS_ROW: Prefs.setSounds(!Prefs.sounds()); break;
                 case PICKS_ROW: return;
                 case SAVER_ROW: Prefs.setSaverWatch(!Prefs.saverWatch()); break;
+                case SAVER_AFTER_ROW:
+                    Prefs.setSaverAfter(nextTime(SAVER_AFTER, Prefs.saverAfter(), dir, 10));
+                    if (Prefs.tvOffAfter() != 0 && tooSoon(Prefs.tvOffAfter())) Prefs.setTvOffAfter(60);
+                    if (Prefs.tvOffAfter() == 0 && Prefs.saverAfter() > 10) Prefs.setTvOffAfter(60);   // the TV's own could come first
+                    HomeMode.applyTimes(getContext());
+                    return;
+                case TV_OFF_ROW: {
+                    int next = nextTime(TV_OFF, Prefs.tvOffAfter(), dir, 60);
+                    while (tooSoon(next)) next = nextTime(TV_OFF, next, dir, 60);
+                    Prefs.setTvOffAfter(next);
+                    HomeMode.applyTimes(getContext());
+                    return;
+                }
                 case TOP_ROW: {
                     int at = java.util.Arrays.asList(Prefs.TOP_CONTENT).indexOf(Prefs.topContent());
                     String next = Prefs.TOP_CONTENT[(at + dir + Prefs.TOP_CONTENT.length) % Prefs.TOP_CONTENT.length];
@@ -2754,6 +2788,8 @@ public class SettingsActivity extends Activity {
                     : screen == POWER && powerRow() != P_SHOW && unavailable(focus) == null ? Ui.tr("OK opens the list. ← → change the value.")
                     : screen == HOME_SETTINGS && full(from + focus) == POWER_ON_ROW && unavailable(focus) == null
                     ? Ui.tr("Only after a full start, not from standby.")
+                    : screen == HOME_SETTINGS && (full(from + focus) == SAVER_AFTER_ROW || full(from + focus) == TV_OFF_ROW)
+                    ? Ui.tr("With no button pressed on the remote. Only in Free My TV mode.")
                     : screen == HOME_SETTINGS && full(from + focus) == FOLDERS_ROW ? Ui.tr("In All Apps, hold OK on an app or a folder.")
                     : screen == HOME_SETTINGS && full(from + focus) == BURN_IN_ROW
                     ? Ui.tr("For OLED TVs: the screen shifts a few pixels every 90 seconds.")

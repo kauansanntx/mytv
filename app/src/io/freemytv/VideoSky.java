@@ -19,11 +19,18 @@ import android.view.SurfaceView;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
- * The home screen's background: a video that loops (assets/fundo.mp4), with its first picture (fundo.jpg) until it
- * plays. fundo.bin holds a tiny gray copy of it, 10 pictures a second, 96 x 54 each after a 4-byte count: the glass
- * reads the one of this moment (shader), as a video's own pixels can't be read back cheaply.
+ * The home screen's background: a video that loops (assets/<name>.mp4), with its first picture (<name>.jpg) until it
+ * plays. <name>.bin holds a tiny gray copy of it, 10 pictures a second, 96 x 54 each after a 4-byte count: the glass
+ * reads the one of this moment (shader), as a video's own pixels can't be read back cheaply. Every video with those
+ * three files (adicionar-wallpaper.ps1 makes them) is one the top button goes through (next).
  */
 final class VideoSky extends SurfaceView implements SurfaceHolder.Callback {
     /** The video is drawn this many 54ths of the screen lower, under a black edge that fades at the top. */
@@ -39,6 +46,8 @@ final class VideoSky extends SurfaceView implements SurfaceHolder.Callback {
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
     private final Paint shade = new Paint(Paint.DITHER_FLAG);
     private final RectF place = new RectF();
+    private static List<String> names;
+    private String name, loading;
     private Bitmap poster;
     private byte[] frames;
     private MediaPlayer player;
@@ -53,6 +62,30 @@ final class VideoSky extends SurfaceView implements SurfaceHolder.Callback {
         return sky.poster == null || sky.frames == null ? null : sky;
     }
 
+    /** Whether there is another video to go to; without a context, as the home screen's own VideoSky found. */
+    static synchronized boolean several(Context context) {
+        List<String> all = context == null ? names : names(context);
+        return all != null && all.size() > 1;
+    }
+
+    /** The videos in the app, "fundo" (the default) first. */
+    static synchronized List<String> names(Context context) {
+        if (names != null) return names;
+        List<String> found = new ArrayList<>();
+        try {
+            Set<String> files = new HashSet<>(Arrays.asList(context.getAssets().list("")));
+            for (String f : files) {
+                String n = f.endsWith(".mp4") ? f.substring(0, f.length() - 4) : "";
+                if (!n.isEmpty() && files.contains(n + ".jpg") && files.contains(n + ".bin")) found.add(n);
+            }
+        } catch (IOException e) {
+            AppLog.w("no background videos: " + e.getMessage());
+        }
+        Collections.sort(found);
+        if (found.remove("fundo")) found.add(0, "fundo");
+        return names = found;
+    }
+
     static int down(int height) {
         return height * DOWN / H;
     }
@@ -60,20 +93,64 @@ final class VideoSky extends SurfaceView implements SurfaceHolder.Callback {
     private VideoSky(Context context, Runnable changed) {
         super(context);
         this.changed = changed;
-        try (InputStream in = context.getAssets().open("fundo.jpg")) {
-            poster = BitmapFactory.decodeStream(in);
+        List<String> all = names(context);
+        if (all.isEmpty()) return;
+        name = all.contains(Prefs.wallpaper()) ? Prefs.wallpaper() : all.get(0);
+        try {
+            poster = poster(name);
+            frames = frames(name);
         } catch (IOException e) {
-            return;
-        }
-        try (DataInputStream in = new DataInputStream(context.getAssets().open("fundo.bin"))) {
-            byte[] all = new byte[in.readInt() * W * H];
-            in.readFully(all);
-            frames = all;
-        } catch (IOException e) {
-            AppLog.w("no glass pictures of the video: " + e.getMessage());
+            AppLog.w("background video " + name + ": " + e.getMessage());
         }
         setFocusable(false);
         getHolder().addCallback(this);
+    }
+
+    private Bitmap poster(String n) throws IOException {
+        try (InputStream in = getContext().getAssets().open(n + ".jpg")) {
+            return BitmapFactory.decodeStream(in);
+        }
+    }
+
+    private byte[] frames(String n) throws IOException {
+        try (DataInputStream in = new DataInputStream(getContext().getAssets().open(n + ".bin"))) {
+            byte[] all = new byte[in.readInt() * W * H];
+            in.readFully(all);
+            return all;
+        }
+    }
+
+    /** The next video, kept for the next start. Its files are read off the UI thread; of quick presses, only the last shows. */
+    void next() {
+        List<String> all = names(getContext());
+        if (all.size() < 2) return;
+        String n = all.get((all.indexOf(loading != null ? loading : name) + 1) % all.size());
+        loading = n;
+        Prefs.setWallpaper(n);
+        new Thread(() -> {
+            try {
+                Bitmap picture = poster(n);
+                byte[] gray = frames(n);
+                main.post(() -> show(n, picture, gray));
+            } catch (IOException e) {
+                AppLog.w("background video " + n + ": " + e.getMessage());
+                main.post(() -> { if (n.equals(loading)) loading = null; });
+            }
+        }, "wallpaper").start();
+    }
+
+    private void show(String n, Bitmap picture, byte[] gray) {
+        if (!n.equals(loading)) return;
+        loading = null;
+        if (n.equals(name) || picture == null) return;
+        name = n;
+        poster = picture;
+        frames = gray;
+        shown = -1;
+        failures = 0;
+        stop();
+        changed.run();
+        update();
     }
 
     void play(boolean on) {
@@ -92,7 +169,7 @@ final class VideoSky extends SurfaceView implements SurfaceHolder.Callback {
         if (player != null || releasing || failures > 3) return;
         MediaPlayer p = new MediaPlayer();
         player = p;
-        try (AssetFileDescriptor file = getContext().getAssets().openFd("fundo.mp4")) {
+        try (AssetFileDescriptor file = getContext().getAssets().openFd(name + ".mp4")) {
             p.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
             p.setDisplay(getHolder());
             p.setLooping(true);
